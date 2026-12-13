@@ -88,9 +88,11 @@ def send_telegram(message):
         res = requests.post(url, json=payload, timeout=8)
         if res.status_code == 400:
             payload.pop("parse_mode", None)
-            requests.post(url, json=payload, timeout=8)
-    except Exception:
-        pass
+            res = requests.post(url, json=payload, timeout=8)
+        if res.status_code != 200:
+            print(f"⚠️ TG 推播失敗 HTTP {res.status_code}: {res.text[:200]}")
+    except Exception as e:
+        print(f"⚠️ TG 推播例外: {e}")
 
 def clean_symbol_code(sym):
     if sym.endswith(".TWO"):
@@ -213,7 +215,8 @@ def _fetch_single_mis_chunk(chunk, sym_map):
     }
     ex_ch = "|".join(chunk)
     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ex_ch}&json=1&delay=0"
-    try:
+    for _attempt in range(2):
+      try:
         res = requests.get(url, headers=headers, verify=False, timeout=4.5)
         if res.status_code == 200:
             data = res.json()
@@ -261,7 +264,9 @@ def _fetch_single_mis_chunk(chunk, sym_map):
                         }
                 except Exception:
                     continue
-    except Exception:
+        if chunk_results:
+            break
+      except Exception:
         pass
     return chunk_results
 
@@ -280,7 +285,7 @@ def fetch_realtime_mis_quotes_parallel(symbols_list):
         mis_keys.append(m_key)
         sym_map[m_key] = s
 
-    chunk_size = 80
+    chunk_size = 25  # 2026-12-13 修復: 80/批整批掉包(11/30 log 報價數頻繁 0/46/320)，改已知穩定值 25/批
     chunks = [mis_keys[i:i + chunk_size] for i in range(0, len(mis_keys), chunk_size)]
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -521,9 +526,11 @@ def run_realtime_scan(send_hb_now=False, is_manual_test=False):
                 # 主力出貨（XQ）：同比值 <= 0.5（取代原內盤連續賣單，該訊號不在截圖內）
                 outer_day = DAY_OUTER_LOTS.get(sym, 0)
                 inner_day = DAY_INNER_LOTS.get(sym, 0)
-                if inner_day > 0 and outer_day / inner_day >= 2:
+                # 2026-12-13 去雜訊守衛: 當日累計內外盤合計 < 100 張時比值無統計意義
+                # (程式中途啟動時累計從 0 起算，11/30 log 曾單輪爆發 34~41 則)
+                if inner_day > 0 and (outer_day + inner_day) >= 100 and outer_day / inner_day >= 2:
                     _screen_push("EAT", "主力吃貨", 180)
-                if inner_day > 0 and outer_day / inner_day <= 0.5:
+                if inner_day > 0 and (outer_day + inner_day) >= 100 and outer_day / inner_day <= 0.5:
                     _screen_push("SHIP", "主力出貨", 180)
                 # 連續三筆內盤成交（截圖第 9 項；外盤連續買策略 B 的鏡像）：最近 3 拍中 >= 2 拍內盤、每拍 >= 20 張、合計 >= 150 張且達 5K 均量 1.6 倍、60 秒內，且現價不高于首拍價
                 recent3_i = list(hist)[-3:]
@@ -668,7 +675,7 @@ def main():
 
     # 若在 13:35 收盤後才因排程延遲啟動，直接優雅結束，不亂發訊息。
     # 修正：舊寫法對「收盤後才啟動的佇列殘留 run」仍執行單次掃描並發心跳，造成收盤後多餘 TG 訊息
-    if not is_weekday or current_hm > 1335 or current_hm < 750:
+    if not is_weekday or current_hm > 1335 or current_hm < 730:  # 2026-12-13 修復: 原 <750 使 07:35/07:45 班次進測試模式直接結束
         if is_weekday and current_hm > 1335:
             print("🔧 收盤後啟動 (排程佇列殘留)，不發測試訊息，直接結束")
             return
