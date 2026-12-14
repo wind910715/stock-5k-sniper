@@ -30,8 +30,8 @@ OUTER_SINGLE_MEGA_LOTS = 250 # 單發外盤一擊必殺大單：10秒內外盤�
 
 # 【系統極速設定】
 MIN_AVG_DAILY_LOTS = 300     # 活躍股門檻：過去 5 日日均量 >= 300 張
-SCAN_INTERVAL_SEC = 10       # 每 10 秒極速巡邏一次全市場！(原為30秒，提速3倍)
-MAX_WORKERS = 4              # 4 執行緒併發抓 MIS（2026-12-14 修復：10 併發在 GitHub runner 被 MIS 限流，91/94 輪報價數 0）
+SCAN_INTERVAL_SEC = 15       # 每 10 秒極速巡邏一次全市場！(原為30秒，提速3倍)
+MAX_WORKERS = 2              # 4 執行緒併發抓 MIS（2026-12-14 修復：10 併發在 GitHub runner 被 MIS 限流，91/94 輪報價數 0）
 SEND_HEARTBEAT = False        # 盤中 5 分鐘心跳已關閉（2026-10-27 使用者要求：無訊號時不重複推播；手動測試仍發心跳）
 
 # 【去雜訊防護】2026-10-24 審查加入：皆為結構性防護 (非門檻調參)，可個別以數值關閉
@@ -295,7 +295,7 @@ def fetch_realtime_mis_quotes_parallel(symbols_list):
         mis_keys.append(m_key)
         sym_map[m_key] = s
 
-    chunk_size = 25  # 2026-12-13 修復: 80/批整批掉包(11/30 log 報價數頻繁 0/46/320)，改已知穩定值 25/批
+    chunk_size = 50  # 2026-12-13 修復: 80/批整批掉包(11/30 log 報價數頻繁 0/46/320)，改已知穩定值 25/批
     chunks = [mis_keys[i:i + chunk_size] for i in range(0, len(mis_keys), chunk_size)]
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
