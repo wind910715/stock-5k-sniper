@@ -151,10 +151,17 @@ def init_market_and_baseline():
     print(f"📥 [預熱] 載入 {len(all_symbols)} 檔標的，建立過去 5 日均量基準...")
 
     min_daily_shares = MIN_AVG_DAILY_LOTS * 1000
+    warmup_deadline = time.time() + 720  # 預熱總時限 12 分鐘：Yahoo 限流卡住時不再無限等，逾時用已載入部分開跑
     for i in range(0, len(all_symbols), 250):
+        if time.time() > warmup_deadline:
+            print(f"⚠️ [預熱] 超過 12 分鐘時限，剩餘 {len(all_symbols) - i} 檔跳過，以已載入 {len(ACTIVE_UNIVERSE)} 檔開跑", flush=True)
+            break
         batch = all_symbols[i:i + 250]
         try:
-            data_d = yf.download(tickers=batch, period="1y", interval="1d", group_by="ticker", threads=True, progress=False)
+            try:
+                data_d = yf.download(tickers=batch, period="1y", interval="1d", group_by="ticker", threads=True, progress=False, timeout=30)
+            except TypeError:
+                data_d = yf.download(tickers=batch, period="1y", interval="1d", group_by="ticker", threads=True, progress=False)
             if data_d.empty:
                 continue
             for sym in batch:
@@ -684,7 +691,11 @@ def main():
         run_realtime_scan(send_hb_now=True, is_manual_test=True)
         return
 
-    print("🔥 進入【盤前預熱與盤中 10秒高頻外盤狙擊模式】...")
+    print("🔥 進入【盤前預熱與盤中 10秒高頻外盤狙擊模式】...", flush=True)
+    send_telegram(
+        f"🟡 *【5K雷達啟動中】* 預熱基準資料中，"
+        f"就位後再發一則確認（{datetime.now(tz_tw).strftime('%H:%M:%S')}）"
+    )
     init_market_and_baseline()
     send_telegram(
         f"🚀 *【外盤大買單 + 5K極速雷達已於盤前就位】*\n"
